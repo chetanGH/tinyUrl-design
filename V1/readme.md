@@ -1,6 +1,6 @@
 # TinyURL Infrastructure & Performance Lab
 
-A high-performance monorepo exploring **PostgreSQL Leader-Based Replication**, **LocalStack AWS Emulation**, and **Load Testing** at scale.
+A high-performance  exploring **PostgreSQL Leader-Based Replication**, **LocalStack AWS Emulation**, and **Load Testing** at scale.
 
 ## 1. System Architecture
 - **API Gateway:** Traefik (Routing & Path Stripping)
@@ -53,10 +53,4 @@ The system reached its saturation point at **39.25 iterations/sec**, significant
 - **Resource Contention:** Shared CPU/RAM between 3 DB nodes and the API.
 - **Connection Overhead:** Constant opening/closing of DB connections without a pooler (e.g., PgBouncer).
 - **Linearization:** Parallel requests were forced into a serial queue by DB row-level locking.
-
-## 4. Next Steps
-- [ ] **Implement PgBouncer:** To reduce connection overhead.
-- [ ] **Tune Postgres Config:** Increase `max_connections` and `shared_buffers`.
-- [ ] **Circuit Breaker:** Add logic in the API to handle 404s from replicas with a retry.
-
 ---
