@@ -1,0 +1,22 @@
+{
+  "name": "tinyurl",
+  "version": "1.0.0",
+  "description": "TinyUrl generator at scale",
+  "main": "index.js",
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1",
+    "start": "node app_user/index.js"
+  },
+  "keywords": [
+    "tinyUrl"
+  ],
+  "author": "Chetan Hebsur",
+  "license": "ISC",
+  "dependencies": {
+    "bcrypt": "^6.0.0",
+    "express": "^5.2.1",
+    "pg": "^8.20.0",
+    "tsc": "^2.0.4",
+    "typescript": "^6.0.3"
+  }
+}

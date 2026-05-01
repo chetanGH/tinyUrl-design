@@ -1,0 +1,185 @@
+version: '3.8'
+
+services:
+  # ===== API GATEWAY =====
+  traefik:
+    image: traefik:latest
+    container_name: api-gateway
+    restart: always
+    ports:
+      - "80:80"      # HTTP
+      - "443:443"    # HTTPS
+      - "9000:8080"  # Traefik Dashboard
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - ./traefik.yml:/traefik.yml:ro
+      - ./traefik-access.log:/var/log/traefik/access.log
+    environment:
+      - TRAEFIK_API_INSECURE=true
+      - TRAEFIK_PROVIDERS_DOCKER=true
+      - TRAEFIK_PROVIDERS_DOCKER_EXPOSEDBYDEFAULT=false
+      - TRAEFIK_ACCESSLOG=true 
+      - TRAEFIK_ACCESSLOG_FILEPATH=/var/log/traefik/access.log
+    networks:
+      - tinyurl-network
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.dashboard.rule=Host(`localhost`)"
+      - "traefik.http.routers.dashboard.service=api@internal"
+
+  # ==== CACHING LAYER =====
+  redis-cluster:
+    image: bitnami/redis-cluster:latest
+    container_name: redis-cluster
+    environment:
+      - REDIS_CLUSTER_REPLICAS=1
+      - REDIS_PASSWORD=mypassword
+      - REDIS_NODES=redis-node-1 redis-node-2 redis-node-3
+    networks:
+      - tinyurl-network
+
+  # ==== MESSAGE QUEUE =====
+  kafka:
+    image: bitnami/kafka:latest
+    container_name: kafka-broker
+    environment:
+      - KAFKA_CFG_NODE_ID=0
+      - KAFKA_CFG_PROCESS_ROLES=controller,broker
+      - KAFKA_CFG_LISTENERS=PLAINTEXT://:9092,CONTROLLER://:9093
+      - KAFKA_CFG_ADVERTISED_LISTENERS=PLAINTEXT://kafka:9092
+      - KAFKA_CFG_CONTROLLER_QUORUM_VOTERS=0@kafka:9093
+      - KAFKA_CFG_CONTROLLER_LISTENER_NAMES=CONTROLLER
+    networks:
+      - tinyurl-network
+
+  # ===== DATABASES =====
+  pg-primary:
+    image: bitnami/postgresql:latest
+    container_name: pg-primary
+    restart: always
+    environment:
+      - POSTGRESQL_USERNAME=myuser
+      - POSTGRESQL_PASSWORD=mypassword
+      - POSTGRESQL_DATABASE=mydatabase
+      - POSTGRESQL_REPLICATION_MODE=master
+      - POSTGRESQL_REPLICATION_USER=repl_user
+      - POSTGRESQL_REPLICATION_PASSWORD=repl_password
+    ports:
+      - "5432:5432"
+    volumes:
+      - pg_primary_data:/bitnami/postgresql
+      - ./DDL.sql:/docker-entrypoint-initdb.d/DDL.sql:ro
+    networks:
+      - tinyurl-network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U myuser -d mydatabase"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  pg-replica:
+    image: bitnami/postgresql:latest
+    container_name: pg-replica
+    restart: always
+    depends_on:
+      - pg-primary
+    environment:
+      - POSTGRESQL_PASSWORD=mypassword
+      - POSTGRESQL_MASTER_HOST=pg-primary
+      - POSTGRESQL_MASTER_PORT_NUMBER=5432
+      - POSTGRESQL_REPLICATION_MODE=slave
+      - POSTGRESQL_REPLICATION_USER=repl_user
+      - POSTGRESQL_REPLICATION_PASSWORD=repl_password
+    ports:
+      - "5433:5432"
+    volumes:
+      - pg_replica_1_data:/bitnami/postgresql
+    networks:
+      - tinyurl-network
+
+  pg-replica-2:
+    image: bitnami/postgresql:latest
+    container_name: pg-replica-2
+    restart: always
+    depends_on:
+      - pg-primary
+    environment:
+      - POSTGRESQL_PASSWORD=mypassword
+      - POSTGRESQL_MASTER_HOST=pg-primary
+      - POSTGRESQL_MASTER_PORT_NUMBER=5432
+      - POSTGRESQL_REPLICATION_MODE=slave
+      - POSTGRESQL_REPLICATION_USER=repl_user
+      - POSTGRESQL_REPLICATION_PASSWORD=repl_password
+    ports:
+      - "5434:5432"
+    volumes:
+      - pg_replica_2_data:/bitnami/postgresql
+    networks:
+      - tinyurl-network
+
+  # ===== MICROSERVICES =====
+  app-user:
+    build:
+      context: ../app_user
+      dockerfile: Dockerfile
+    container_name: app-user-service
+    restart: always
+    depends_on:
+      - pg-primary
+    environment:
+      - DB_HOST=pg-primary
+      - DB_PORT=5432
+      - DB_USER=myuser
+      - DB_PASSWORD=mypassword
+      - DB_NAME=mydatabase
+      - NODE_ENV=production
+    expose:
+      - "3000"
+    networks:
+      - tinyurl-network
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.app-user.rule=PathPrefix(`/api/user`)"
+      - "traefik.http.routers.app-user.entrypoints=web"
+      - "traefik.http.services.app-user.loadbalancer.server.port=3000"
+      - "traefik.http.middlewares.user-stripprefix.stripprefix.prefixes=/api/user"
+      - "traefik.http.routers.app-user.middlewares=user-stripprefix@docker"
+
+  app-url-svc:
+    build:
+      context: ../app_url_svc
+      dockerfile: Dockerfile
+    container_name: app-url-service
+    restart: always
+    depends_on:
+      - pg-primary
+    environment:
+      - DB_HOST=pg-primary
+      - DB_PORT=5432
+      - DB_USER=myuser
+      - DB_PASSWORD=mypassword
+      - DB_NAME=mydatabase
+      - NODE_ENV=production
+    expose:
+      - "5000"
+    networks:
+      - tinyurl-network
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.app-url.rule=PathPrefix(`/api/url`)"
+      - "traefik.http.routers.app-url.entrypoints=web"
+      - "traefik.http.services.app-url.loadbalancer.server.port=5000"
+      - "traefik.http.middlewares.url-stripprefix.stripprefix.prefixes=/api/url"
+      - "traefik.http.routers.app-url.middlewares=url-stripprefix@docker"
+
+networks:
+  tinyurl-network:
+    driver: bridge
+
+volumes:
+  pg_primary_data:
+    driver: local
+  pg_replica_1_data:
+    driver: local
+  pg_replica_2_data:
+    driver: local
