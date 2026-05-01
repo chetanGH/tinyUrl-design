@@ -15,7 +15,6 @@ A high-performance  exploring **PostgreSQL Leader-Based Replication**, **LocalSt
 ### Docker Compose
 The environment uses a custom Docker network `tinyurl-network`. Replicas are configured with unique volumes to prevent data corruption.
 ```bash
-# Start the full stack
 docker-compose up -d
 ```
 
